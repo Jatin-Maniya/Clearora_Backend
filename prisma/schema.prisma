@@ -1,0 +1,126 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model Customer {
+  id         String   @id @default(uuid())
+  full_name  String
+  phone      String
+  email      String   @unique
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+
+  addresses Address[]
+  quotes    Quote[]
+  bookings  Booking[]
+}
+
+model Address {
+  id              String   @id @default(uuid())
+  customer_id     String
+  postal_code     String
+  property_type   String
+  address_details String
+  created_at      DateTime @default(now())
+  updated_at      DateTime @updatedAt
+
+  customer Customer  @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  quotes   Quote[]
+  bookings Booking[]
+}
+
+model Service {
+  id           String   @id @default(uuid())
+  name         String
+  slug         String   @unique
+  description  String
+  benefits     String[]
+  inclusions   String[]
+  base_price   Float
+  pricing_type String // starting_price, hourly, custom, quote_required
+  is_active    Boolean  @default(true)
+  created_at   DateTime @default(now())
+  updated_at   DateTime @updatedAt
+
+  quotes   Quote[]
+  bookings Booking[]
+}
+
+model Quote {
+  id                      String   @id @default(uuid())
+  customer_id             String
+  address_id              String
+  service_id              String
+  bedrooms                Int
+  bathrooms               Int
+  preferred_date          String?
+  preferred_time          String?
+  cleaning_frequency      String
+  additional_requirements String?
+  status                  String   @default("New") // New, Contacted, Quoted, Confirmed, Completed, Cancelled
+  created_at              DateTime @default(now())
+  updated_at              DateTime @updatedAt
+
+  customer Customer @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  address  Address  @relation(fields: [address_id], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [service_id], references: [id], onDelete: Cascade)
+}
+
+model Booking {
+  id                      String   @id @default(uuid())
+  customer_id             String
+  address_id              String
+  service_id              String
+  bedrooms                Int
+  bathrooms               Int
+  booking_date            String
+  booking_time            String
+  cleaning_frequency      String
+  additional_requirements String?
+  status                  String   @default("New") // New, Confirmed, Completed, Cancelled
+  created_at              DateTime @default(now())
+  updated_at              DateTime @updatedAt
+
+  customer Customer @relation(fields: [customer_id], references: [id], onDelete: Cascade)
+  address  Address  @relation(fields: [address_id], references: [id], onDelete: Cascade)
+  service  Service  @relation(fields: [service_id], references: [id], onDelete: Cascade)
+}
+
+model Review {
+  id            String   @id @default(uuid())
+  customer_name String
+  location      String
+  rating        Int
+  review_text   String
+  review_date   DateTime @default(now())
+  is_approved   Boolean  @default(false)
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+}
+
+model ContactMessage {
+  id         String   @id @default(uuid())
+  name       String
+  email      String
+  phone      String
+  message    String
+  status     String   @default("New")
+  created_at DateTime @default(now())
+  updated_at DateTime @updatedAt
+}
+
+model AdminUser {
+  id            String   @id @default(uuid())
+  name          String
+  email         String   @unique
+  password_hash String
+  role          String   @default("Admin")
+  created_at    DateTime @default(now())
+  updated_at    DateTime @updatedAt
+}
