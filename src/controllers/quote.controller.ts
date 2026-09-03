@@ -3,7 +3,7 @@ import prisma from "../services/prisma";
 
 export const createQuote = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { customer, address, ...quoteData } = req.body;
+    const { customer, address, service_type, ...quoteData } = req.body;
 
     // 1. Find or create customer
     let dbCustomer = await prisma.customer.findUnique({
@@ -26,15 +26,30 @@ export const createQuote = async (req: Request, res: Response, next: NextFunctio
         customer_id: dbCustomer.id,
         postal_code: address.postal_code,
         property_type: address.property_type,
-        address_details: address.address_details,
+        address_details: address.address_details || address.postal_code,
       }
     });
+
+    // 2.5 Find or create service
+    let service = await prisma.service.findFirst({ where: { name: service_type } });
+    if (!service) {
+      service = await prisma.service.create({
+        data: {
+          name: service_type,
+          slug: service_type.toLowerCase().replace(/ /g, '-'),
+          description: "Service added via Quote Request",
+          base_price: 100,
+          pricing_type: "quote_required"
+        }
+      });
+    }
 
     // 3. Create Quote
     const quote = await prisma.quote.create({
       data: {
         customer_id: dbCustomer.id,
         address_id: dbAddress.id,
+        service_id: service.id,
         ...quoteData,
       },
       include: {

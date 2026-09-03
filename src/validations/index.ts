@@ -39,9 +39,9 @@ export const quoteSchema = z.object({
     address: z.object({
       postal_code: z.string().min(3),
       property_type: z.string(),
-      address_details: z.string().min(5),
+      address_details: z.string().optional(),
     }),
-    service_id: z.string().uuid(),
+    service_type: z.string(),
     bedrooms: z.number().int().min(0),
     bathrooms: z.number().int().min(0),
     preferred_date: z.string().optional(),

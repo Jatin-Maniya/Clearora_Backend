@@ -9,7 +9,7 @@ const router = Router();
 
 const statusSchema = z.object({
   body: z.object({
-    status: z.enum(["New", "Confirmed", "Completed", "Cancelled"])
+    status: z.enum(["New", "Contacted", "Confirmed", "Completed", "Cancelled"])
   })
 });
 

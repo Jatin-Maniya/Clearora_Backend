@@ -3,7 +3,7 @@ import prisma from "../services/prisma";
 
 export const createBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const { customer, address, ...bookingData } = req.body;
+    const { customer, address, service_type, ...bookingData } = req.body;
 
     let dbCustomer = await prisma.customer.findUnique({
       where: { email: customer.email }
@@ -24,14 +24,28 @@ export const createBooking = async (req: Request, res: Response, next: NextFunct
         customer_id: dbCustomer.id,
         postal_code: address.postal_code,
         property_type: address.property_type,
-        address_details: address.address_details,
+        address_details: address.address_details || address.postal_code,
       }
     });
+
+    let service = await prisma.service.findFirst({ where: { name: service_type } });
+    if (!service) {
+      service = await prisma.service.create({
+        data: {
+          name: service_type,
+          slug: service_type.toLowerCase().replace(/ /g, '-'),
+          description: "Service added via Booking Request",
+          base_price: 100,
+          pricing_type: "hourly"
+        }
+      });
+    }
 
     const booking = await prisma.booking.create({
       data: {
         customer_id: dbCustomer.id,
         address_id: dbAddress.id,
+        service_id: service.id,
         ...bookingData,
       },
       include: {
