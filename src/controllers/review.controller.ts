@@ -41,7 +41,7 @@ export const updateReview = async (req: Request, res: Response, next: NextFuncti
   try {
     const { id } = req.params;
     const review = await prisma.review.update({
-      where: { id },
+      where: { id: id as string },
       data: req.body
     });
 
@@ -58,7 +58,7 @@ export const deleteReview = async (req: Request, res: Response, next: NextFuncti
   try {
     const { id } = req.params;
     await prisma.review.delete({
-      where: { id }
+      where: { id: id as string }
     });
 
     res.status(200).json({

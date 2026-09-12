@@ -36,7 +36,7 @@ export const updateService = async (req: Request, res: Response, next: NextFunct
   try {
     const { id } = req.params;
     const service = await prisma.service.update({
-      where: { id },
+      where: { id: id as string },
       data: req.body
     });
 
@@ -53,7 +53,7 @@ export const deleteService = async (req: Request, res: Response, next: NextFunct
   try {
     const { id } = req.params;
     await prisma.service.delete({
-      where: { id }
+      where: { id: id as string }
     });
 
     res.status(200).json({
