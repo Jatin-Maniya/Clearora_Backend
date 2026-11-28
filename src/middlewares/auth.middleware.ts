@@ -40,3 +40,21 @@ export const authenticateAdmin = (req: AuthRequest, res: Response, next: NextFun
     });
   }
 };
+
+export const optionalAuthenticateAdmin = (req: AuthRequest, _res: Response, next: NextFunction) => {
+  const token = req.cookies.token || req.headers.authorization?.split(" ")[1];
+  if (!token) {
+    return next();
+  }
+
+  try {
+    const decoded = jwt.verify(token, process.env.JWT_SECRET || "fallback_secret") as { id: string; role: string };
+    if (decoded.role === "Admin") {
+      req.user = decoded;
+    }
+  } catch {
+    // Treat invalid token as unauthenticated on optional-auth public routes
+  }
+
+  return next();
+};

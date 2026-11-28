@@ -4,40 +4,62 @@
 
 ## Authentication
 
-All protected admin routes require a valid JWT token sent in an `HttpOnly` cookie. This cookie is automatically set upon successful login.
+All protected admin routes require a valid JWT token sent either in an `HttpOnly` cookie (`token`) or via `Authorization: Bearer <token>`. The cookie is automatically set upon successful login.
 
 ---
 
-## 1. Services API
+## 1. Services & Pricing API
 
 ### Get All Services
 - **Endpoint:** `GET /services`
+- **Access:** Public (returns `is_active: true` services; pass `?all=true` as an authenticated Admin to include inactive services; optional `?pricing_type=starting_price|hourly|custom|quote_required`)
+
+### Get Single Service (Individual Service Page)
+- **Endpoint:** `GET /services/:slugOrId`
 - **Access:** Public
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": [
-      {
-        "id": "e8b2a3f7-...",
-        "name": "Regular Cleaning",
-        "slug": "regular-cleaning",
-        "description": "Standard cleaning service...",
-        "benefits": ["Dusting", "Vacuuming"],
-        "inclusions": ["Kitchen", "Bathrooms"],
-        "base_price": 120.0,
-        "pricing_type": "starting_price",
-        "is_active": true,
-        "created_at": "2024-10-12T10:00:00.000Z",
-        "updated_at": "2024-10-12T10:00:00.000Z"
-      }
-    ]
-  }
-  ```
+- **Response:** Single service object matching the `slug` or `id` (`404` if not found).
+
+### Create / Update / Delete Service
+- **Endpoints:**
+  - `POST /services` (Admin Only, validated)
+  - `PATCH /services/:id` (Admin Only, partial validation)
+  - `DELETE /services/:id` (Admin Only)
 
 ---
 
-## 2. Quotes API
+## 2. Quote / Cleaning-Time Estimator & Quotes API
+
+### Cleaning-Time & Price Estimator
+- **Endpoints:** `POST /quotes/estimate` or `POST /estimate`
+- **Access:** Public
+- **Request Body:**
+  ```json
+  {
+    "service_type": "Deep Cleaning",
+    "property_type": "House",
+    "bedrooms": 3,
+    "bathrooms": 2,
+    "cleaning_frequency": "Biweekly"
+  }
+  ```
+- **Response (200 OK):**
+  ```json
+  {
+    "success": true,
+    "data": {
+      "service": { "name": "Deep Cleaning", "pricing_type": "starting_price", "base_price": 250 },
+      "property_type": "House",
+      "bedrooms": 3,
+      "bathrooms": 2,
+      "cleaning_frequency": "Biweekly",
+      "estimated_hours": 6,
+      "frequency_discount_percent": 10,
+      "estimated_price_min": 329,
+      "estimated_price_max": 394,
+      "requires_custom_quote": false
+    }
+  }
+  ```
 
 ### Submit a Quote Request
 - **Endpoint:** `POST /quotes`
@@ -48,54 +70,29 @@ All protected admin routes require a valid JWT token sent in an `HttpOnly` cooki
     "customer": {
       "full_name": "John Doe",
       "email": "john@example.com",
-      "phone": "555-0192"
+      "phone": "5550192123"
     },
     "address": {
-      "postal_code": "London",
-      "property_type": "1500 sqft",
+      "postal_code": "SW1A 1AA",
+      "property_type": "Apartment",
       "address_details": "London"
     },
-    "service_id": "e8b2a3f7-...",
+    "service_type": "Regular Cleaning",
     "bedrooms": 2,
     "bathrooms": 1,
-    "preferred_date": "2024-11-20",
+    "preferred_date": "2026-12-01",
     "preferred_time": "Morning",
     "cleaning_frequency": "One time",
     "additional_requirements": "Please bring eco-friendly products."
   }
   ```
-- **Response (201 Created):**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "b1a7d6e4-...",
-      "customer_id": "c9d8e7f6-...",
-      "address_id": "d8e7f6a5-...",
-      "service_id": "e8b2a3f7-...",
-      "status": "New",
-      "created_at": "2024-10-12T10:30:00.000Z"
-    }
-  }
-  ```
 
-### Get All Quotes
-- **Endpoint:** `GET /quotes`
-- **Access:** Admin Only
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": [
-      {
-        "id": "b1a7d6e4-...",
-        "status": "New",
-        "customer": { "full_name": "John Doe", "email": "john@example.com" },
-        "service": { "name": "Regular Cleaning" }
-      }
-    ]
-  }
-  ```
+### Manage Quotes (Admin Only)
+- **Endpoints:**
+  - `GET /quotes` (supports `?page=`, `?limit=`, `?search=`, `?status=`, `?service=`, `?startDate=`, `?endDate=`)
+  - `GET /quotes/:id`
+  - `PATCH /quotes/:id/status` — valid statuses: `New`, `Pending`, `Contacted`, `Quoted`, `Converted`, `Confirmed`, `Completed`, `Cancelled`. Setting `status: "Converted"` automatically creates a corresponding `Booking` record (`Confirmed`) inside a transaction without creating duplicates.
+  - `DELETE /quotes/:id`
 
 ---
 
@@ -104,175 +101,59 @@ All protected admin routes require a valid JWT token sent in an `HttpOnly` cooki
 ### Create a Direct Booking
 - **Endpoint:** `POST /bookings`
 - **Access:** Public
-- **Request Body:**
-  ```json
-  {
-    "customer": {
-      "full_name": "Online Booker",
-      "email": "booker@example.com",
-      "phone": "555-1234"
-    },
-    "address": {
-      "postal_code": "Manchester",
-      "property_type": "Residential",
-      "address_details": "Manchester"
-    },
-    "service_id": "e8b2a3f7-...",
-    "bedrooms": 3,
-    "bathrooms": 2,
-    "booking_date": "2024-12-01",
-    "booking_time": "Morning",
-    "cleaning_frequency": "Biweekly",
-    "additional_requirements": "Half Bathrooms: 1"
-  }
-  ```
-- **Response (201 Created):**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "a9b8c7d6-...",
-      "status": "New",
-      "created_at": "2024-10-12T11:00:00.000Z"
-    }
-  }
-  ```
+- **Request Body:** Same as `POST /quotes`, with required `booking_date` and `booking_time`.
 
-### Get All Bookings
-- **Endpoint:** `GET /bookings`
-- **Access:** Admin Only
-- **Response:** Array of booking objects (similar to Quotes structure).
-
-### Update Booking Status
-- **Endpoint:** `PATCH /bookings/:id/status`
-- **Access:** Admin Only
-- **Request Body:**
-  ```json
-  {
-    "status": "Confirmed" 
-  }
-  ```
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "a9b8c7d6-...",
-      "status": "Confirmed"
-    }
-  }
-  ```
+### Manage Bookings (Admin Only)
+- **Endpoints:**
+  - `GET /bookings` (supports `?page=`, `?limit=`, `?search=`, `?status=`, `?service=`, `?startDate=`, `?endDate=`)
+  - `GET /bookings/:id`
+  - `PATCH /bookings/:id/status` — valid statuses: `New`, `Contacted`, `Quoted`, `Confirmed`, `Completed`, `Cancelled`
+  - `DELETE /bookings/:id`
 
 ---
 
-## 4. Contact API
+## 4. Reviews API
 
-### Send Contact Message
-- **Endpoint:** `POST /contacts`
-- **Access:** Public
-- **Request Body:**
-  ```json
-  {
-    "name": "Jane Smith",
-    "email": "jane@example.com",
-    "phone": "555-9876",
-    "message": "I would like to inquire about office cleaning."
-  }
-  ```
-- **Response (201 Created):**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "f5e4d3c2-...",
-      "status": "New"
-    }
-  }
-  ```
+### Get Reviews
+- **Endpoint:** `GET /reviews`
+- **Access:** Public (returns approved reviews only plus `meta.averageRating`); `?all=true` requires Admin authentication (`401` otherwise).
 
-### Get Contact Messages
-- **Endpoint:** `GET /contacts`
-- **Access:** Admin Only
-- **Response:** Array of contact messages sorted by newest first.
+### Submit a Review
+- **Endpoint:** `POST /reviews`
+- **Access:** Public (always saved with `is_approved: false` until approved by an Admin)
+
+### Moderate Reviews (Admin Only)
+- **Endpoints:**
+  - `PATCH /reviews/:id`
+  - `PATCH /reviews/:id/approve` (`{ "is_approved": true }`)
+  - `DELETE /reviews/:id`
 
 ---
 
-## 5. Customers API
+## 5. Contact API
 
-### Get All Customers
-- **Endpoint:** `GET /customers`
-- **Access:** Admin Only
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": [
-      {
-        "id": "c9d8e7f6-...",
-        "full_name": "John Doe",
-        "email": "john@example.com",
-        "phone": "555-0192",
-        "addresses": [ ... ]
-      }
-    ]
-  }
-  ```
+*(Mounted on both `/api/contact` and `/api/contacts`)*
+
+- **Public:** `POST /contact` (or `POST /contacts`)
+- **Admin Only:**
+  - `GET /contact` (supports `?status=`, `?search=`, `?page=`, `?limit=`)
+  - `PATCH /contact/:id/status` — valid statuses: `New`, `Read`, `Replied`, `Resolved`, `Archived`
+  - `DELETE /contact/:id`
 
 ---
 
-## 6. Admin Authentication API
+## 6. Customers API (Admin Only)
 
-### Login
-- **Endpoint:** `POST /auth/login`
-- **Access:** Public
-- **Request Body:**
-  ```json
-  {
-    "email": "admin@clearora.com",
-    "password": "securepassword123"
-  }
-  ```
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "admin-uuid",
-      "name": "Super Admin",
-      "email": "admin@clearora.com",
-      "role": "Admin",
-      "token": "eyJhbGciOiJIUzI1..."
-    }
-  }
-  ```
-  *(Note: A cookie named `token` is also set on the client)*
+- `GET /customers` (supports `?page=`, `?limit=`, `?search=`, `?startDate=`, `?endDate=`)
+- `GET /customers/:id`
+- `PATCH /customers/:id`
+- `DELETE /customers/:id` (cascades to associated addresses, quotes, and bookings)
 
-### Get Current Admin Profile
-- **Endpoint:** `GET /auth/me`
-- **Access:** Admin Only
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "id": "admin-uuid",
-      "name": "Super Admin",
-      "email": "admin@clearora.com",
-      "role": "Admin"
-    }
-  }
-  ```
+---
 
-### Logout
-- **Endpoint:** `POST /auth/logout`
-- **Access:** Public
-- **Response:**
-  ```json
-  {
-    "success": true,
-    "data": {
-      "message": "Logged out successfully"
-    }
-  }
-  ```
-  *(Note: Clears the `token` cookie)*
+## 7. Admin Dashboard & Authentication API
+
+- `POST /auth/login` (Public)
+- `POST /auth/logout` (Public)
+- `GET /auth/me` (Admin Only)
+- `GET /dashboard` (Admin Only — returns `stats`, `summary` (`newQuotes`, `upcomingBookings`, `completedJobs`, `unreadContacts`, `pendingReviews`), `chartData`, `recentQuotes`, and `recentBookings`)

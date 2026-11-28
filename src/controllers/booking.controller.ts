@@ -1,45 +1,18 @@
 import { Request, Response, NextFunction } from "express";
 import prisma from "../services/prisma";
+import { resolveCustomerAddressAndService } from "../services/customer.service";
 
 export const createBooking = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { customer, address, service_type, ...bookingData } = req.body;
 
-    let dbCustomer = await prisma.customer.findUnique({
-      where: { email: customer.email }
-    });
-
-    if (!dbCustomer) {
-      dbCustomer = await prisma.customer.create({
-        data: {
-          full_name: customer.full_name,
-          email: customer.email,
-          phone: customer.phone,
-        }
-      });
-    }
-
-    const dbAddress = await prisma.address.create({
-      data: {
-        customer_id: dbCustomer.id,
-        postal_code: address.postal_code,
-        property_type: address.property_type,
-        address_details: address.address_details || address.postal_code,
-      }
-    });
-
-    let service = await prisma.service.findFirst({ where: { name: service_type } });
-    if (!service) {
-      service = await prisma.service.create({
-        data: {
-          name: service_type,
-          slug: service_type.toLowerCase().replace(/ /g, '-'),
-          description: "Service added via Booking Request",
-          base_price: 100,
-          pricing_type: "hourly"
-        }
-      });
-    }
+    const { dbCustomer, dbAddress, service } = await resolveCustomerAddressAndService(
+      customer,
+      address,
+      service_type,
+      "hourly",
+      "Service added via Booking Request"
+    );
 
     const booking = await prisma.booking.create({
       data: {
@@ -140,7 +113,7 @@ export const getBookings = async (req: Request, res: Response, next: NextFunctio
     const currentUpcoming = await prisma.booking.count({
       where: { 
         created_at: { gte: thirtyDaysAgo },
-        status: { in: ['New', 'Confirmed', 'Contacted'] }
+        status: { in: ['New', 'Confirmed', 'Contacted', 'Quoted'] }
       }
     });
     const currentCompleted = await prisma.booking.count({
@@ -163,7 +136,7 @@ export const getBookings = async (req: Request, res: Response, next: NextFunctio
     const pastUpcoming = await prisma.booking.count({
       where: { 
         created_at: { gte: sixtyDaysAgo, lt: thirtyDaysAgo },
-        status: { in: ['New', 'Confirmed', 'Contacted'] }
+        status: { in: ['New', 'Confirmed', 'Contacted', 'Quoted'] }
       }
     });
     const pastCompleted = await prisma.booking.count({
@@ -182,7 +155,7 @@ export const getBookings = async (req: Request, res: Response, next: NextFunctio
     // Overall total counts for the big numbers
     const totalBookingsCount = await prisma.booking.count();
     const upcomingCount = await prisma.booking.count({
-      where: { status: { in: ['New', 'Confirmed', 'Contacted'] } }
+      where: { status: { in: ['New', 'Confirmed', 'Contacted', 'Quoted'] } }
     });
     const completedCount = await prisma.booking.count({
       where: { status: 'Completed' }
@@ -235,6 +208,51 @@ export const updateBookingStatus = async (req: Request, res: Response, next: Nex
     res.status(200).json({
       success: true,
       data: booking
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getBookingById = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const booking = await prisma.booking.findUnique({
+      where: { id: id as string },
+      include: {
+        customer: true,
+        address: true,
+        service: true,
+      },
+    });
+
+    if (!booking) {
+      return res.status(404).json({
+        success: false,
+        message: "Booking not found",
+        errors: [],
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: booking,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteBooking = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await prisma.booking.delete({
+      where: { id: id as string },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { message: "Booking deleted successfully" },
     });
   } catch (error) {
     next(error);

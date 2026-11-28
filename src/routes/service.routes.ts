@@ -1,14 +1,21 @@
 import { Router } from "express";
-import { getServices, createService, updateService, deleteService } from "../controllers/service.controller";
-import { authenticateAdmin } from "../middlewares/auth.middleware";
+import {
+  getServices,
+  getServiceBySlugOrId,
+  createService,
+  updateService,
+  deleteService,
+} from "../controllers/service.controller";
+import { authenticateAdmin, optionalAuthenticateAdmin } from "../middlewares/auth.middleware";
 import { validate } from "../middlewares/validate.middleware";
-import { serviceSchema } from "../validations";
+import { serviceSchema, serviceUpdateSchema } from "../validations";
 
 const router = Router();
 
-router.get("/", getServices); // Public access
+router.get("/", optionalAuthenticateAdmin, getServices);
+router.get("/:slugOrId", getServiceBySlugOrId);
 router.post("/", authenticateAdmin, validate(serviceSchema), createService);
-router.patch("/:id", authenticateAdmin, updateService); // Use partial validation in real app
+router.patch("/:id", authenticateAdmin, validate(serviceUpdateSchema), updateService);
 router.delete("/:id", authenticateAdmin, deleteService);
 
 export default router;

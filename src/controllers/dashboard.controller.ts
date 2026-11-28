@@ -122,10 +122,31 @@ export const getDashboardData = async (req: Request, res: Response, next: NextFu
       });
     }
 
+    const [
+      newQuotesCount,
+      upcomingBookingsCount,
+      completedJobsCount,
+      unreadContactsCount,
+      pendingReviewsCount,
+    ] = await Promise.all([
+      prisma.quote.count({ where: { status: 'New' } }),
+      prisma.booking.count({ where: { status: { in: ['New', 'Contacted', 'Quoted', 'Confirmed'] } } }),
+      prisma.booking.count({ where: { status: 'Completed' } }),
+      prisma.contactMessage.count({ where: { status: 'New' } }),
+      prisma.review.count({ where: { is_approved: false } }),
+    ]);
+
     res.status(200).json({
       success: true,
       data: {
         stats,
+        summary: {
+          newQuotes: newQuotesCount,
+          upcomingBookings: upcomingBookingsCount,
+          completedJobs: completedJobsCount,
+          unreadContacts: unreadContactsCount,
+          pendingReviews: pendingReviewsCount,
+        },
         chartData,
         recentQuotes,
         recentBookings

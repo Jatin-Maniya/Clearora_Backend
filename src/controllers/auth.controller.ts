@@ -20,7 +20,7 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
     }
 
     const isMatch = await bcrypt.compare(password, admin.password_hash);
-    
+
     if (!isMatch) {
       return res.status(401).json({
         success: false,

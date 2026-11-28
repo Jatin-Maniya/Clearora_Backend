@@ -1,48 +1,108 @@
 import { Request, Response, NextFunction } from "express";
 import prisma from "../services/prisma";
+import { resolveCustomerAddressAndService } from "../services/customer.service";
+
+const FREQUENCY_DISCOUNTS: Record<string, number> = {
+  weekly: 15,
+  biweekly: 10,
+  "bi-weekly": 10,
+  monthly: 5,
+};
+
+export const estimateQuote = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const {
+      service_id,
+      service_type,
+      property_type,
+      bedrooms = 0,
+      bathrooms = 0,
+      cleaning_frequency = "One-Time",
+    } = req.body;
+
+    const service = await prisma.service.findFirst({
+      where: service_id
+        ? { id: service_id }
+        : {
+            OR: [
+              { name: { equals: service_type, mode: "insensitive" } },
+              { slug: String(service_type).toLowerCase().replace(/[^a-z0-9]+/g, "-") },
+            ],
+          },
+    });
+
+    const serviceName = service?.name || service_type || "Regular Cleaning";
+    const lowerService = serviceName.toLowerCase();
+    const lowerProperty = String(property_type).toLowerCase();
+
+    let baseHours = 2.0;
+    if (lowerService.includes("deep") || lowerService.includes("move")) {
+      baseHours = 3.0;
+    } else if (lowerService.includes("commercial") || lowerService.includes("office")) {
+      baseHours = 3.5;
+    }
+
+    const propertyHours =
+      lowerProperty.includes("house") || lowerProperty.includes("villa") || lowerProperty.includes("townhouse")
+        ? 0.5
+        : lowerProperty.includes("commercial") || lowerProperty.includes("office")
+        ? 1.0
+        : 0;
+
+    const estimatedHours = Number(
+      (baseHours + bedrooms * 0.5 + bathrooms * 0.5 + propertyHours).toFixed(1)
+    );
+
+    const freqKey = String(cleaning_frequency).toLowerCase().trim();
+    const discountPercent = FREQUENCY_DISCOUNTS[freqKey] || 0;
+    const discountMultiplier = 1 - discountPercent / 100;
+
+    const basePrice = service?.base_price ?? 120;
+    const pricingType = service?.pricing_type ?? "starting_price";
+    const requiresCustomQuote = pricingType === "custom" || pricingType === "quote_required";
+
+    const rawPrice =
+      pricingType === "hourly"
+        ? basePrice * estimatedHours
+        : basePrice + bedrooms * 20 + bathrooms * 15 + (propertyHours > 0 ? 25 : 0);
+
+    const discountedPrice = rawPrice * discountMultiplier;
+    const estimatedPriceMin = Math.round(discountedPrice);
+    const estimatedPriceMax = Math.round(discountedPrice * 1.2);
+
+    res.status(200).json({
+      success: true,
+      data: {
+        service: service
+          ? { id: service.id, name: service.name, slug: service.slug, pricing_type: service.pricing_type, base_price: service.base_price }
+          : { name: serviceName, pricing_type: pricingType, base_price: basePrice },
+        property_type,
+        bedrooms,
+        bathrooms,
+        cleaning_frequency,
+        estimated_hours: estimatedHours,
+        frequency_discount_percent: discountPercent,
+        estimated_price_min: estimatedPriceMin,
+        estimated_price_max: estimatedPriceMax,
+        requires_custom_quote: requiresCustomQuote,
+      },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
 
 export const createQuote = async (req: Request, res: Response, next: NextFunction) => {
   try {
     const { customer, address, service_type, ...quoteData } = req.body;
 
-    // 1. Find or create customer
-    let dbCustomer = await prisma.customer.findUnique({
-      where: { email: customer.email }
-    });
-
-    if (!dbCustomer) {
-      dbCustomer = await prisma.customer.create({
-        data: {
-          full_name: customer.full_name,
-          email: customer.email,
-          phone: customer.phone,
-        }
-      });
-    }
-
-    // 2. Create address for customer
-    const dbAddress = await prisma.address.create({
-      data: {
-        customer_id: dbCustomer.id,
-        postal_code: address.postal_code,
-        property_type: address.property_type,
-        address_details: address.address_details || address.postal_code,
-      }
-    });
-
-    // 2.5 Find or create service
-    let service = await prisma.service.findFirst({ where: { name: service_type } });
-    if (!service) {
-      service = await prisma.service.create({
-        data: {
-          name: service_type,
-          slug: service_type.toLowerCase().replace(/ /g, '-'),
-          description: "Service added via Quote Request",
-          base_price: 100,
-          pricing_type: "quote_required"
-        }
-      });
-    }
+    const { dbCustomer, dbAddress, service } = await resolveCustomerAddressAndService(
+      customer,
+      address,
+      service_type,
+      "quote_required",
+      "Service added via Quote Request"
+    );
 
     // 3. Create Quote
     const quote = await prisma.quote.create({
@@ -173,14 +233,131 @@ export const updateQuoteStatus = async (req: Request, res: Response, next: NextF
     const { id } = req.params;
     const { status } = req.body;
 
-    const quote = await prisma.quote.update({
+    const existingQuote = await prisma.quote.findUnique({
       where: { id: id as string },
-      data: { status },
+    });
+
+    if (!existingQuote) {
+      return res.status(404).json({
+        success: false,
+        message: "Quote not found",
+        errors: [],
+      });
+    }
+
+    const result = await prisma.$transaction(async (tx) => {
+      const quote = await tx.quote.update({
+        where: { id: id as string },
+        data: { status },
+        include: {
+          customer: true,
+          address: true,
+          service: true,
+        },
+      });
+
+      let booking = null;
+
+      if (status === "Converted") {
+        const bookingDate =
+          existingQuote.preferred_date && existingQuote.preferred_date.trim() !== ""
+            ? existingQuote.preferred_date
+            : new Date().toISOString().split("T")[0];
+        const bookingTime =
+          existingQuote.preferred_time && existingQuote.preferred_time.trim() !== ""
+            ? existingQuote.preferred_time
+            : "Flexible";
+
+        booking = await tx.booking.findFirst({
+          where: {
+            customer_id: existingQuote.customer_id,
+            address_id: existingQuote.address_id,
+            service_id: existingQuote.service_id,
+            booking_date: bookingDate,
+            booking_time: bookingTime,
+          },
+          include: {
+            customer: true,
+            address: true,
+            service: true,
+          },
+        });
+
+        if (!booking) {
+          booking = await tx.booking.create({
+            data: {
+              customer_id: existingQuote.customer_id,
+              address_id: existingQuote.address_id,
+              service_id: existingQuote.service_id,
+              bedrooms: existingQuote.bedrooms,
+              bathrooms: existingQuote.bathrooms,
+              booking_date: bookingDate,
+              booking_time: bookingTime,
+              cleaning_frequency: existingQuote.cleaning_frequency,
+              additional_requirements: existingQuote.additional_requirements,
+              status: "Confirmed",
+            },
+            include: {
+              customer: true,
+              address: true,
+              service: true,
+            },
+          });
+        }
+      }
+
+      return { quote, booking };
     });
 
     res.status(200).json({
       success: true,
-      data: quote
+      data: result.quote,
+      ...(result.booking ? { booking: result.booking } : {}),
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const getQuoteById = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const quote = await prisma.quote.findUnique({
+      where: { id: id as string },
+      include: {
+        customer: true,
+        address: true,
+        service: true,
+      },
+    });
+
+    if (!quote) {
+      return res.status(404).json({
+        success: false,
+        message: "Quote not found",
+        errors: [],
+      });
+    }
+
+    res.status(200).json({
+      success: true,
+      data: quote,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteQuote = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await prisma.quote.delete({
+      where: { id: id as string },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { message: "Quote deleted successfully" },
     });
   } catch (error) {
     next(error);

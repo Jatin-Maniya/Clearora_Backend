@@ -172,3 +172,36 @@ export const getCustomerById = async (req: Request, res: Response, next: NextFun
     next(error);
   }
 };
+
+export const updateCustomer = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    const customer = await prisma.customer.update({
+      where: { id: id as string },
+      data: req.body,
+    });
+
+    res.status(200).json({
+      success: true,
+      data: customer,
+    });
+  } catch (error) {
+    next(error);
+  }
+};
+
+export const deleteCustomer = async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { id } = req.params;
+    await prisma.customer.delete({
+      where: { id: id as string },
+    });
+
+    res.status(200).json({
+      success: true,
+      data: { message: "Customer deleted successfully" },
+    });
+  } catch (error) {
+    next(error);
+  }
+};
