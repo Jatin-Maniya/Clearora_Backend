@@ -12,25 +12,40 @@ const port = process.env.PORT || 5000;
 
 const allowedOrigins = [
   "https://clearora.vercel.app",
+  "https://clearora-frontend.vercel.app",
   "http://localhost:3000", // Always allow local development
   "http://127.0.0.1:3000"
 ];
-if (process.env.FRONTEND_URL) {
-  allowedOrigins.push(process.env.FRONTEND_URL.replace(/\/+$/, ""));
-}
+const envOrigins = [process.env.FRONTEND_URL, process.env.FRONTEND_URLS]
+  .filter(Boolean)
+  .flatMap((value) => String(value).split(","))
+  .map((url) => url.trim().replace(/\/+$/, ""))
+  .filter(Boolean);
+allowedOrigins.push(...envOrigins);
+
+const isAllowedOrigin = (origin?: string) => {
+  if (!origin) return true;
+  const normalizedOrigin = origin.replace(/\/+$/, "");
+  if (
+    allowedOrigins.includes(normalizedOrigin) ||
+    /^https:\/\/clearora(?:-[a-z0-9-]+)*\.vercel\.app$/i.test(normalizedOrigin) ||
+    normalizedOrigin.startsWith("http://localhost:") ||
+    normalizedOrigin.startsWith("http://127.0.0.1:") ||
+    process.env.NODE_ENV !== "production"
+  ) {
+    return true;
+  }
+  return false;
+};
 
 app.use(cors({
   origin: function (origin, callback) {
-    if (
-      !origin ||
-      allowedOrigins.includes(origin) ||
-      origin.startsWith("http://localhost:") ||
-      origin.startsWith("http://127.0.0.1:") ||
-      process.env.NODE_ENV !== 'production'
-    ) {
+    if (isAllowedOrigin(origin)) {
       callback(null, true);
     } else {
-      callback(new Error('Not allowed by CORS'));
+      const err: any = new Error("Not allowed by CORS");
+      err.statusCode = 403;
+      callback(err);
     }
   },
   credentials: true,

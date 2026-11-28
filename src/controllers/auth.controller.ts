@@ -35,10 +35,12 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
       { expiresIn: "1d" }
     );
 
+    const isProduction = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+
     res.cookie("token", token, {
       httpOnly: true,
-      secure: process.env.NODE_ENV === "production",
-      sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+      secure: isProduction,
+      sameSite: isProduction ? "none" : "lax",
       maxAge: 24 * 60 * 60 * 1000 // 1 day
     });
 
@@ -58,10 +60,12 @@ export const login = async (req: Request, res: Response, next: NextFunction) => 
 };
 
 export const logout = (req: Request, res: Response) => {
+  const isProduction = process.env.NODE_ENV === "production" || Boolean(process.env.VERCEL);
+
   res.clearCookie("token", {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: process.env.NODE_ENV === "production" ? "none" : "lax",
+    secure: isProduction,
+    sameSite: isProduction ? "none" : "lax",
   });
   res.status(200).json({
     success: true,
